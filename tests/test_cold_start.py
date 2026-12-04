@@ -101,3 +101,13 @@ def test_the_check_can_be_switched_off(sleepy):
     sleepy.awake.set()
     connection.run(settings(wait=0), ENGINE, "select * from t", 5)
     assert sleepy.statements == ["select * from t"]
+
+
+def test_a_long_outage_says_to_check_the_warehouse(sleepy, monkeypatch):
+    with pytest.raises(connection.Starting):
+        connection.run(settings(), ENGINE, "select 1", 5)
+    place = ("impala", "impala.example.com")
+    thread, since = connection._waking[place]
+    connection._waking[place] = (thread, since - 1000)  # as if it has been asleep for a long time
+    with pytest.raises(connection.Starting, match="check that the warehouse is running"):
+        connection.run(settings(), ENGINE, "select 1", 5)

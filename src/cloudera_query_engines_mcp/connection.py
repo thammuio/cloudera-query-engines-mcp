@@ -345,6 +345,7 @@ def _make_sure_awake(settings: Settings, engine: EngineConfig) -> None:
         with contextlib.suppress(Exception):  # a real problem will show on the caller's own statement
             _execute(settings, engine, "SELECT 1", 1)
             _last_answer[place] = time.monotonic()
+            _waking.pop(place, None)
 
     with _wake_lock:
         if (
@@ -354,16 +355,27 @@ def _make_sure_awake(settings: Settings, engine: EngineConfig) -> None:
             return
         call = _waking.get(place)
         if call is None or not call[0].is_alive():
-            call = (threading.Thread(target=wake, daemon=True), time.monotonic())
+            # A wake-up call that gave up is sent again; the clock keeps running from the first one.
+            asleep_since = call[1] if call else time.monotonic()
+            call = (threading.Thread(target=wake, daemon=True), asleep_since)
             call[0].start()
             _waking[place] = call
-    thread, started = call
-    thread.join(max(0.0, settings.startup_wait - (time.monotonic() - started)))
+            wait = settings.startup_wait
+        else:
+            wait = 0  # someone is already waiting for it; just report
+    thread, asleep_since = call
+    thread.join(wait)
     if thread.is_alive():
+        waited = int(time.monotonic() - asleep_since)
+        hint = (
+            "The wake-up is under way; try again shortly."
+            if waited < 900
+            else "That is longer than a start normally takes: check that the warehouse is running and "
+            "that the server can reach it."
+        )
         raise Starting(
             f"The {engine.name} warehouse is not answering yet. It is probably starting after being "
-            f"idle, which usually takes a few minutes ({int(time.monotonic() - started)} seconds so far). "
-            "The wake-up is under way; try again shortly."
+            f"idle, which usually takes a few minutes ({waited} seconds so far). {hint}"
         )
 
 
