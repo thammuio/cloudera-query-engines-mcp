@@ -120,6 +120,50 @@ Add two servers, one per cluster:
 }
 ```
 
+### GitHub Copilot (VS Code)
+
+Add the server to your user configuration (Command Palette > `MCP: Open User Configuration`) or
+to `.vscode/mcp.json` in a workspace. Do not commit a file that contains a token.
+
+Shared server (Knox JWT):
+
+```json
+{
+  "servers": {
+    "cloudera": {
+      "type": "http",
+      "url": "https://<app>.<workbench-domain>/mcp",
+      "headers": { "Authorization": "Bearer <knox-jwt>" }
+    }
+  }
+}
+```
+
+Local server (Kerberos):
+
+```json
+{
+  "servers": {
+    "cloudera": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/cloudera-query-engines-mcp", "--extra", "kerberos",
+               "cloudera-query-engines-mcp", "--auth", "kerberos"],
+      "env": {
+        "HIVE_HOST": "hs2.example.com",
+        "IMPALA_HOST": "impala.example.com",
+        "KERBEROS_PRINCIPAL": "alice@EXAMPLE.COM",
+        "KERBEROS_KEYTAB": "/path/to/alice.keytab",
+        "KRB5_CONFIG": "/path/to/krb5.conf",
+        "CA_CERT": "/path/to/cluster-ca.pem"
+      }
+    }
+  }
+}
+```
+
+Start the server from the file (Start above the entry) and use Copilot Chat in Agent mode.
+
 ## Other deployments
 
 ### Data Hub or Base with Knox
