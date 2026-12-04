@@ -53,7 +53,7 @@ For per-user access without Knox, each user runs the server locally with their o
 4. Connect an agent:
 
    ```bash
-   claude mcp add --transport http cloudera https://<app>.<workbench-domain>/mcp
+   claude mcp add --transport http cloudera-query-engines-mcp https://<app>.<workbench-domain>/mcp
    ```
 
 Notes:

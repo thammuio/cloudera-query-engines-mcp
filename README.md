@@ -45,14 +45,14 @@ One Application serves one warehouse per engine. For more warehouses, deploy mor
 ### Shared server (Knox JWT)
 
 ```bash
-claude mcp add --transport http cloudera https://<app>.<workbench-domain>/mcp \
+claude mcp add --transport http cloudera-query-engines-mcp https://<app>.<workbench-domain>/mcp \
   --header "Authorization: Bearer <knox-jwt>"
 ```
 
 ```json
 {
   "mcpServers": {
-    "cloudera": {
+    "cloudera-query-engines-mcp": {
       "type": "http",
       "url": "https://<app>.<workbench-domain>/mcp",
       "headers": { "Authorization": "Bearer <knox-jwt>" }
@@ -75,7 +75,7 @@ uv sync --extra kerberos
 ```json
 {
   "mcpServers": {
-    "cloudera": {
+    "cloudera-query-engines-mcp": {
       "command": "uv",
       "args": ["run", "--directory", "/path/to/cloudera-query-engines-mcp", "--extra", "kerberos",
                "cloudera-query-engines-mcp", "--auth", "kerberos"],
@@ -105,12 +105,12 @@ Add two servers, one per cluster:
 ```json
 {
   "mcpServers": {
-    "cloudera-cdw": {
+    "cloudera-query-engines-mcp-cdw": {
       "type": "http",
       "url": "https://<app>.<workbench-domain>/mcp",
       "headers": { "Authorization": "Bearer <knox-jwt>" }
     },
-    "cloudera-base": {
+    "cloudera-query-engines-mcp-base": {
       "command": "uv",
       "args": ["run", "--directory", "/path/to/cloudera-query-engines-mcp", "--extra", "kerberos",
                "cloudera-query-engines-mcp", "--auth", "kerberos"],
@@ -130,7 +130,7 @@ Shared server (Knox JWT):
 ```json
 {
   "servers": {
-    "cloudera": {
+    "cloudera-query-engines-mcp": {
       "type": "http",
       "url": "https://<app>.<workbench-domain>/mcp",
       "headers": { "Authorization": "Bearer <knox-jwt>" }
@@ -144,7 +144,7 @@ Local server (Kerberos):
 ```json
 {
   "servers": {
-    "cloudera": {
+    "cloudera-query-engines-mcp": {
       "type": "stdio",
       "command": "uv",
       "args": ["run", "--directory", "/path/to/cloudera-query-engines-mcp", "--extra", "kerberos",
