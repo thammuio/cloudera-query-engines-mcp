@@ -1,0 +1,42 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets and credentials: never commit these
+.env
+.env.*
+!.env.example
+*.keytab
+krb5cc_*
+cc_*
+*.pem
+*.jks
+*.p12
+*token*.txt
+
+# Local config that names real clusters
+krb5.conf
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Workbench runtime files
+.local/
+.cache/
+.ipython/
+.jupyter/

@@ -1,0 +1,10 @@
+# Used by the Cloudera AI Workbench Application (app/server.py). Keep in sync with pyproject.toml.
+mcp>=2.0
+impyla>=0.24.0
+uvicorn>=0.31.1
+trino>=0.330
+pyjwt[crypto]>=2.8
+anyio>=4.9
+starlette>=0.27
+# Needed only for AUTH=kerberos (builds against the system Kerberos libraries):
+# kerberos>=1.3.0
