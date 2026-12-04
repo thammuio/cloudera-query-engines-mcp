@@ -6,7 +6,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from cloudera_query_engines_mcp import connection, dialect, server
-from cloudera_query_engines_mcp.config import ConfigError, EngineConfig, Settings, load_settings
+from cloudera_query_engines_mcp.config import EngineConfig, Settings
 
 CTX = SimpleNamespace(headers={"authorization": "Bearer caller-token"})
 
@@ -114,29 +114,3 @@ def test_nested_values_become_json_text():
     assert connection._plain({"k": 1}, 100) == '{"k": 1}'
     assert connection._plain(row, 100) == '{"a": 1, "b": "x"}'
     assert connection._plain(float("nan"), 100) == "nan"
-
-
-@pytest.fixture
-def clean_env(monkeypatch):
-    for name in ("AUTH", "HIVE_AUTH", "IMPALA_AUTH", "TRINO_AUTH", "HIVE_HOST", "IMPALA_HOST", "TRINO_HOST",
-                 "KNOX_HOST"):  # fmt: skip
-        monkeypatch.delenv(name, raising=False)
-
-
-def test_one_auth_switches_on_every_engine_that_has_a_host(clean_env, monkeypatch):
-    monkeypatch.setenv("AUTH", "knox")
-    monkeypatch.setenv("IMPALA_HOST", "impala.example.com")
-    monkeypatch.setenv("TRINO_HOST", "trino.example.com")
-    settings = load_settings()
-    assert list(settings.engines) == ["impala", "trino"]  # no HIVE_HOST, so no hive, and no error
-    assert settings.engine("trino").port == 443 and settings.engine("trino").catalog == "hive"
-
-
-def test_trino_needs_a_host_and_only_does_knox(clean_env, monkeypatch):
-    monkeypatch.setenv("TRINO_AUTH", "knox")
-    with pytest.raises(ConfigError, match="TRINO_HOST"):
-        load_settings()
-    monkeypatch.setenv("TRINO_HOST", "trino.example.com")
-    monkeypatch.setenv("TRINO_AUTH", "kerberos")
-    with pytest.raises(ConfigError, match="only knox"):
-        load_settings()

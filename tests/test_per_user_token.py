@@ -21,10 +21,11 @@ def ctx(headers):
 
 @pytest.fixture
 def knox(monkeypatch):
-    for name in ("AUTH", "HIVE_AUTH", "IMPALA_AUTH"):
+    for name in ("HIVE_HOST", "IMPALA_HOST", "TRINO_HOST"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AUTH", "knox")
     monkeypatch.setenv("KNOX_HOST", "knox.example.com")
-    monkeypatch.setattr(server, "settings", load_settings({"impala": "knox"}), raising=False)
+    monkeypatch.setattr(server, "settings", load_settings(), raising=False)
 
 
 def test_callers_token_is_used_for_the_connection(knox):

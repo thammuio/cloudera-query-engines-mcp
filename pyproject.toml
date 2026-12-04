@@ -9,7 +9,6 @@ dependencies = [
     "impyla>=0.24.0",
     "uvicorn>=0.31.1",
     "trino>=0.330",
-    "pyjwt[crypto]>=2.8",
     "anyio>=4.9",
     "starlette>=0.27",
 ]

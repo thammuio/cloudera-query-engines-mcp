@@ -4,7 +4,7 @@ Hive and Impala speak the HiveServer2 protocol, so one client library (impyla) c
 both; Trino has its own protocol and client. For Hive and Impala the only thing that
 differs is how we authenticate:
 
-    kerberos -> GSSAPI, straight to the engine
+    kerberos -> GSSAPI, straight to the engine, as the server's one Kerberos identity
     knox     -> HTTPS to a CDW Virtual Warehouse or the Knox gateway, with the caller's Knox (JWT) token
 
 Sessions are kept open for a few minutes and reused by the same caller, because
@@ -22,7 +22,6 @@ import subprocess
 import tempfile
 import threading
 import time
-from urllib.parse import quote as url_quote
 
 import trino
 from impala import hiveserver2
@@ -88,9 +87,6 @@ def _connect_args(engine: EngineConfig) -> dict:
         "use_http_transport": bool(engine.http_path),
         "http_path": engine.http_path,
     }
-    if engine.do_as:  # run the session as this user; the engine checks we are allowed to
-        separator = "&" if "?" in engine.http_path else "?"
-        args["http_path"] = f"{engine.http_path}{separator}doAs={url_quote(engine.do_as, safe='')}"
     if engine.database != "default":  # naming it costs an extra "USE" round trip per session
         args["database"] = engine.database
     if engine.auth == "kerberos":
@@ -307,8 +303,8 @@ def _run_trino(settings: Settings, engine: EngineConfig, sql: str, max_rows: int
 def _execute(settings: Settings, engine: EngineConfig, sql: str, max_rows: int) -> dict:
     if engine.name == "trino":
         return _run_trino(settings, engine, sql, max_rows)
-    # Sessions are reused only by the same caller: same token, or same impersonated user.
-    key = (engine.name, engine.host, engine.port, engine.token, engine.do_as)
+    # Sessions are reused only by the same caller (same token).
+    key = (engine.name, engine.host, engine.port, engine.token)
     connection, cursor = _start(engine, key, sql)
     try:
         _wait(cursor, settings.query_timeout)
@@ -396,12 +392,6 @@ def _connect_problem(engine: EngineConfig, error: Exception) -> str:
             f"{where} rejected the Knox token. It is expired, revoked, or was generated in a "
             "different environment than this warehouse. Generate a new JWT token and update the "
             "Authorization header."
-        )
-    if "authorized to delegate" in text or "proxy privilege" in text:
-        return (
-            f"{where} does not allow {engine.kerberos_principal or 'this server'} to run queries as "
-            f"'{engine.do_as}' ({text}). An administrator has to allow that identity to impersonate "
-            "users on this engine."
         )
     if any(code in text for code in ("502", "503", "504")):
         return (

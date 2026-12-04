@@ -1,48 +1,20 @@
-# Kerberized cluster with a service keytab
+# Kerberos: shared server on Workbench
 
-Run the server as a Cloudera AI Workbench Application against Hive and Impala on a Kerberized
-cluster. The server logs in with one service keytab and runs each query as the caller (doAs).
+For Hive and Impala on a Kerberized Data Hub or Base cluster that has no Knox. The server runs
+as a Cloudera AI Workbench Application and logs in with one service keytab. All callers query as
+that service user.
 
-```
-agent -- Authorization: Bearer <knox-jwt> --> MCP server
-                                               1. verify the JWT against Knox's keys  -> user "alice"
-                                               2. log in to the engine with the service keytab
-                                               3. run the query with doAs=alice
-                                              --> Hive / Impala (Ranger checks alice)
-```
+If the cluster has Knox, use `AUTH=knox` instead ([README](../README.md#data-hub-or-base-with-knox)).
+For per-user access without Knox, each user runs the server locally with their own keytab
+([README](../README.md#local-server-kerberos-your-own-keytab)).
 
-If Hive and Impala are reachable through the Knox gateway, use that instead
-([README](../README.md#data-hub-or-base-through-the-knox-gateway)). It needs no keytab and no
-cluster changes.
+## Service user
 
-## Cluster settings
-
-`<user>` is the short name of the keytab's principal (`hive` for `hive@REALM`).
-
-Hive, in core-site (Cloudera Manager > HDFS > Configuration > Cluster-wide Advanced Configuration
-Snippet for core-site.xml), then restart stale services:
-
-```
-hadoop.proxyuser.<user>.hosts=*
-hadoop.proxyuser.<user>.groups=*
-```
-
-Impala (Cloudera Manager > Impala > Configuration > Proxy User Configuration), then restart Impala.
-Keep the existing entries:
-
-```
-authorized_proxy_user_config=hue=*;knox=*;<user>=*
-```
-
-| Keytab user | Hive setting | Impala setting |
-|---|---|---|
-| `hive` | Already set by default | Required |
-| Dedicated user, e.g. `mcp` | Required | Required |
-
-- Restrict `*` to the server's host (Hive) or a user list (Impala) where possible.
-- A dedicated user is preferable. `hive` is the engine's superuser.
-- End users need only their normal Ranger policies. The keytab user needs no data policies.
-- Knox must have token generation enabled.
+- Create a dedicated Kerberos principal for the server, for example `mcp@REALM`, and export its keytab.
+- Give it read-only Ranger policies on the databases agents may query. Every caller gets exactly
+  this access.
+- Do not use an engine's own principal (`hive`, `impala`). Those are superusers.
+- No proxy-user or impersonation settings are needed on the cluster.
 
 ## Keytab handling
 
@@ -60,16 +32,14 @@ authorized_proxy_user_config=hue=*;knox=*;<user>=*
    Kerberos headers.
 3. Create an Application:
    - Script: `app/server.py`
-   - Enable Unauthenticated Access: on
    - Environment variables (set only the engines you have):
 
      ```
      AUTH=kerberos
-     IMPERSONATE=true
-     KNOX_JWKS_URL=https://<knox-host>:8443/gateway/homepage/knoxtoken/api/v1/jwks.json
+     SHARED_IDENTITY=true
 
-     KERBEROS_PRINCIPAL=hive@EXAMPLE.COM
-     KERBEROS_KEYTAB=/home/cdsw/keytabs/hive.keytab
+     KERBEROS_PRINCIPAL=mcp@EXAMPLE.COM
+     KERBEROS_KEYTAB=/home/cdsw/keytabs/mcp.keytab
      KRB5_CONFIG=/home/cdsw/keytabs/krb5.conf
      CA_CERT=/home/cdsw/keytabs/cluster-ca.pem
 
@@ -78,32 +48,30 @@ authorized_proxy_user_config=hue=*;knox=*;<user>=*
      HIVE_HTTP_PATH=cliservice
 
      IMPALA_HOST=<impala-host>
-     IMPALA_PORT=28000
-     IMPALA_HTTP_PATH=cliservice
      ```
 
-4. Users generate a Knox JWT (Knox home page > Token Generation) and connect:
+4. Connect an agent:
 
    ```bash
-   claude mcp add --transport http cloudera https://<app>.<workbench-domain>/mcp \
-     --header "Authorization: Bearer <knox-jwt>"
+   claude mcp add --transport http cloudera https://<app>.<workbench-domain>/mcp
    ```
 
 Notes:
 
-- The engines must use the HTTP transport (Hive 10001, Impala 28000).
+- `SHARED_IDENTITY=true` is required. It confirms that all callers share the service user.
+- With Enable Unauthenticated Access on, anyone who can reach the URL can query as the service
+  user. Turn it on only if the URL is reachable from a trusted network alone.
+- Omit `HIVE_PORT` and `HIVE_HTTP_PATH` if HiveServer2 uses the binary transport (port 10000).
+  For Impala over HTTP set `IMPALA_PORT=28000` and `IMPALA_HTTP_PATH=cliservice`.
 - Set `HIVE_KRB_HOST` / `IMPALA_KRB_HOST` if the engine's service principal names a different
   host than the one you connect to.
-- The user name in the JWT must be a plain name known to Ranger (`alice`, not `alice@REALM`).
-- Without `IMPERSONATE`, all callers share the keytab's identity and the server refuses to
-  start over HTTP unless `SHARED_IDENTITY=true`.
+- The audit log records the service user, not the individual caller.
 
 ## Errors
 
 | Error | Cause |
 |---|---|
-| `Knox token rejected: Signature has expired` | Token expired |
-| `Knox token rejected: Unable to find a signing key` | Token issued by a different Knox |
-| `does not allow <user>@REALM to run queries as 'alice'` | Missing [cluster setting](#cluster-settings) for that engine |
-| `Permission denied: user [alice] does not have [SELECT] privilege` | No Ranger policy for the user |
+| `With AUTH=kerberos over HTTP, every caller queries as ...` | `SHARED_IDENTITY=true` is not set |
 | `kinit failed for <principal>` | Wrong `KRB5_CONFIG`, or keytab does not match the principal |
+| `Keytab file not found` | Wrong `KERBEROS_KEYTAB` path |
+| `Permission denied: user [mcp] does not have [SELECT] privilege` | No Ranger policy for the service user |

@@ -1,9 +1,11 @@
-"""The MCP server: a handful of tools over Hive and Impala (and the Iceberg tables in them).
+"""The MCP server: tools over Hive, Impala and Trino (and the Iceberg tables in them).
 
 Start it with the auth you want:
 
     cloudera-query-engines-mcp --auth kerberos                           # local, your Kerberos ticket
     cloudera-query-engines-mcp --auth knox --transport streamable-http   # shared, each caller's Knox token
+    SHARED_IDENTITY=true cloudera-query-engines-mcp --auth kerberos --transport streamable-http
+                                                                         # shared, one service keytab
 
 On Cloudera AI Workbench it is started by app/server.py instead.
 """
@@ -30,7 +32,7 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import connection, dialect, identity, sql
+from . import connection, dialect, sql
 from .config import AUTH_MODES, ConfigError, EngineConfig, Settings, load_settings
 
 Engine = Literal["hive", "impala", "trino"]
@@ -95,16 +97,6 @@ def _caller_token(ctx: Context) -> str:
     return token
 
 
-_knox_verifier: identity.KnoxVerifier | None = None
-
-
-def _verifier() -> identity.KnoxVerifier:
-    global _knox_verifier
-    if _knox_verifier is None:
-        _knox_verifier = identity.KnoxVerifier(settings.knox_jwks_url, settings.knox_issuer, settings.ca_cert)
-    return _knox_verifier
-
-
 def _token_claims(token: str) -> dict:
     """Read the token's claims (who, expiry) without verifying it; Knox or the warehouse
     does the real check. Used only for a clear "expired" message and for the audit log."""
@@ -120,17 +112,7 @@ def _engine_for_caller(ctx: Context, name: str | None) -> tuple[EngineConfig, st
     """Pick the engine and say who is calling. For Knox, connect with the caller's own token."""
     engine = settings.engine(name)
     if engine.auth != "knox":
-        if not engine.impersonate:
-            return engine, engine.kerberos_principal or "kerberos-ticket"
-        # The server logs in with its own keytab and runs the query as the caller. Who the
-        # caller is comes from their Knox token, and only after Knox's signature checks out.
-        token = _caller_token(ctx)
-        if not token:
-            raise ConfigError("Send your Knox token in the request header 'Authorization: Bearer <token>'")
-        user = _verifier().user(token)
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", user):
-            raise ConfigError(f"The Knox token names an unusable user: {user[:64]!r}")
-        return dataclasses.replace(engine, do_as=user), user
+        return engine, engine.kerberos_principal or "kerberos-ticket"
     token = _caller_token(ctx)
     if not token:
         raise ConfigError("Send your Knox token in the request header 'Authorization: Bearer <token>'")
@@ -398,15 +380,12 @@ async def health(request: Request) -> JSONResponse:
 
 
 def _check_safe_over_http() -> None:
-    """Over HTTP anyone who can reach the URL can call the tools. A Kerberos engine that does not
-    impersonate would let all of them query as the server's own identity, so that has to be a
-    deliberate choice."""
-    shared = [e.name for e in settings.engines.values() if e.auth == "kerberos" and not e.impersonate]
-    if shared and not settings.shared_identity:
+    """Over HTTP anyone who can reach the URL can call the tools, and with Kerberos they all
+    query as the server's one identity. That has to be a deliberate choice."""
+    if any(e.auth == "kerberos" for e in settings.engines.values()) and not settings.shared_identity:
         raise ConfigError(
-            f"Over HTTP, every caller would query {' and '.join(shared)} as the server's own Kerberos "
-            "identity. Set IMPERSONATE=true to run queries as each caller, or SHARED_IDENTITY=true to "
-            "accept one shared identity (only behind your own access control)."
+            "With AUTH=kerberos over HTTP, every caller queries as the server's Kerberos identity. "
+            "Set SHARED_IDENTITY=true to confirm, and control who can reach the server."
         )
 
 
@@ -479,9 +458,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="MCP server for Hive, Impala, Trino and Iceberg tables on Cloudera"
     )
-    parser.add_argument("--auth", choices=AUTH_MODES, help="auth for every engine that has a host configured")
-    parser.add_argument("--hive-auth", choices=AUTH_MODES, help="auth for Hive (overrides --auth)")
-    parser.add_argument("--impala-auth", choices=AUTH_MODES, help="auth for Impala (overrides --auth)")
+    parser.add_argument("--auth", choices=AUTH_MODES, help="how the server authenticates (overrides AUTH)")
     parser.add_argument(
         "--allow-writes", action="store_true", help="allow INSERT/DDL etc. (default: read-only)"
     )
@@ -491,14 +468,14 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        settings = load_settings({"hive": args.hive_auth, "impala": args.impala_auth}, default_auth=args.auth)
+        settings = load_settings(args.auth)
     except ConfigError as error:
         sys.exit(f"Configuration error: {error}")
     http = args.transport == "streamable-http"
-    if not http and any(engine.auth == "knox" or engine.impersonate for engine in settings.engines.values()):
+    if not http and any(engine.auth == "knox" for engine in settings.engines.values()):
         sys.exit(
-            "Configuration error: Knox auth and IMPERSONATE need --transport streamable-http, "
-            "because the caller is identified by a request header."
+            "Configuration error: AUTH=knox needs --transport streamable-http, "
+            "because each caller sends their own Knox token in a request header."
         )
     if args.allow_writes:
         settings = dataclasses.replace(settings, allow_writes=True)

@@ -3,18 +3,21 @@
 MCP server for querying Hive, Impala and Trino, including Iceberg tables, on Cloudera from
 coding agents such as Claude Code, Claude Desktop and Cursor.
 
-- Per-user access: every query runs as the calling user, so Ranger policies and audit apply.
+- Clusters with Knox: each caller sends their own Knox JWT and queries run as that user.
+- Clusters without Knox: Kerberos, with the user's own keytab (local) or one service keytab (shared).
 - Works with CDW Virtual Warehouses, Data Hub and Base clusters.
 - Read-only by default.
 
+A server uses one auth mode: `AUTH=knox` or `AUTH=kerberos`.
+
 ## Deployment options
 
-| Cluster | Auth | Where the server runs | Caller sends |
+| Cluster | `AUTH` | Where the server runs | Queries run as |
 |---|---|---|---|
-| CDW Virtual Warehouses (Hive, Impala, Trino) | `knox` | Cloudera AI Workbench Application | Knox JWT |
-| Data Hub or Base, through the Knox gateway (Hive, Impala) | `knox` | Cloudera AI Workbench Application | Knox JWT |
-| Kerberized cluster, direct (Hive, Impala) | `kerberos` + `IMPERSONATE` | Cloudera AI Workbench Application, one service keytab | Knox JWT |
-| Kerberized cluster, direct (Hive, Impala) | `kerberos` | The user's machine, user's own keytab | nothing |
+| CDW Virtual Warehouses (Hive, Impala, Trino) | `knox` | Workbench Application | The caller (Knox JWT) |
+| Data Hub or Base with Knox (Hive, Impala) | `knox` | Workbench Application | The caller (Knox JWT) |
+| Data Hub or Base without Knox (Hive, Impala) | `kerberos` | The user's machine | The user's own keytab |
+| Data Hub or Base without Knox (Hive, Impala) | `kerberos` | Workbench Application | One service keytab, shared by all callers |
 
 ## Quick start: CDW on Workbench
 
@@ -62,6 +65,8 @@ claude mcp add --transport http cloudera https://<app>.<workbench-domain>/mcp \
 generate a new one and update the header.
 
 ### Local server (Kerberos, your own keytab)
+
+For clusters without Knox.
 
 ```bash
 uv sync --extra kerberos
@@ -117,9 +122,9 @@ Add two servers, one per cluster:
 
 ## Other deployments
 
-### Data Hub or Base through the Knox gateway
+### Data Hub or Base with Knox
 
-Same as the quick start, with these variables. Knox impersonates the caller, so no keytab is needed.
+Same as the quick start, with these variables. Hive and Impala go through the Knox gateway.
 
 ```
 AUTH=knox
@@ -130,9 +135,10 @@ KNOX_GATEWAY_PATH=gateway
 
 On Data Hub use `KNOX_PORT=443` and the cluster name as `KNOX_GATEWAY_PATH`.
 
-### Kerberized cluster with a service keytab
+### Data Hub or Base without Knox, shared server
 
-See [docs/kerberos-on-workbench.md](docs/kerberos-on-workbench.md).
+One service keytab, all callers query as that user. See
+[docs/kerberos-on-workbench.md](docs/kerberos-on-workbench.md).
 
 ### Outside Workbench
 
@@ -180,9 +186,8 @@ Environment variables. Examples in [.env.example](.env.example).
 
 | Variable | Default | Description |
 |---|---|---|
-| `AUTH` | | `knox` or `kerberos`, for every engine that has a host (`--auth`) |
-| `HIVE_AUTH`, `IMPALA_AUTH`, `TRINO_AUTH` | | Per-engine override (`--hive-auth`, `--impala-auth`) |
-| `HIVE_HOST`, `IMPALA_HOST`, `TRINO_HOST` | | Engine host |
+| `AUTH` | | `knox` or `kerberos` (`--auth`). Required |
+| `HIVE_HOST`, `IMPALA_HOST`, `TRINO_HOST` | | Engine host. An engine is enabled when its host is set. Trino is `knox` only |
 | `HIVE_PORT`, `IMPALA_PORT`, `TRINO_PORT` | knox: `443`; kerberos: `10000`, `21050` | Engine port |
 | `HIVE_HTTP_PATH`, `IMPALA_HTTP_PATH` | knox: `cliservice`; kerberos: unset | HTTP transport path. Kerberos: set to `cliservice` with port `10001` (Hive) or `28000` (Impala) |
 | `TRINO_CATALOG` | `hive` | Catalog used to list schemas and tables |
@@ -192,7 +197,7 @@ Environment variables. Examples in [.env.example](.env.example).
 
 | Variable | Default | Description |
 |---|---|---|
-| `KNOX_HOST` | | Gateway host; used for Hive and Impala when they have no host of their own |
+| `KNOX_HOST` | | Gateway host. Enables Hive and Impala through the gateway when they have no host of their own |
 | `KNOX_PORT` | `8443` | |
 | `KNOX_GATEWAY_PATH` | `gateway` | First path segment; the cluster name on Data Hub |
 | `KNOX_TOPOLOGY` | `cdp-proxy-token` | Path is `<gateway path>/<topology>/<engine>` |
@@ -202,15 +207,12 @@ Environment variables. Examples in [.env.example](.env.example).
 
 | Variable | Default | Description |
 |---|---|---|
-| `KERBEROS_PRINCIPAL`, `KERBEROS_KEYTAB` | | The server's identity. Unset: use the existing ticket cache |
+| `KERBEROS_PRINCIPAL`, `KERBEROS_KEYTAB` | | The server's identity, used for every engine. Unset: use the existing ticket cache |
 | `KRB5_CONFIG` | `/etc/krb5.conf` | krb5.conf for the cluster's realm |
 | `HIVE_KRB_HOST`, `IMPALA_KRB_HOST` | engine host | Host in the engine's service principal, if different from the host you connect to |
 | `HIVE_KERBEROS_SERVICE_NAME`, `IMPALA_KERBEROS_SERVICE_NAME` | `hive`, `impala` | Service name in the engine's principal |
 | `USE_SSL` | `true` | TLS to the engine |
-| `IMPERSONATE` | `false` | Run each query as the caller (doAs). Requires HTTP transport on the server and the engines, and `KNOX_JWKS_URL` |
-| `KNOX_JWKS_URL` | | Knox signing keys, `https://<knox>:8443/gateway/homepage/knoxtoken/api/v1/jwks.json` |
-| `KNOX_ISSUER` | `KNOXSSO` | Expected token issuer |
-| `SHARED_IDENTITY` | `false` | Allow HTTP callers to share the server's identity when `IMPERSONATE` is off |
+| `SHARED_IDENTITY` | `false` | Required to run `AUTH=kerberos` over HTTP: confirms all callers query as the server's identity |
 
 ### TLS and limits
 
@@ -297,10 +299,10 @@ maximum lifetime (1 day by default).
   security boundary.
 - `knox`: the engine validates the caller's token on every query. Without a token, a caller sees
   only the tool list and `list_engines`.
-- `kerberos` + `IMPERSONATE`: the server verifies the caller's Knox JWT (signature, issuer,
-  expiry) against `KNOX_JWKS_URL` before running the query as that user.
-- `SHARED_IDENTITY=true`: no per-caller check. Anyone who can reach the URL queries as the
-  server's identity.
+- `kerberos`, local: queries run as the keytab's user.
+- `kerberos`, shared (`SHARED_IDENTITY=true`): no per-caller check. Anyone who can reach the URL
+  queries as the service user. Use a read-only, least-privilege service user and control who can
+  reach the server.
 - Never commit keytabs, `krb5.conf` or certificates. `.gitignore` excludes them.
 
 ## Compatibility
@@ -309,7 +311,7 @@ maximum lifetime (1 day by default).
 |---|---|
 | CDW Hive, Impala, Trino (Knox JWT) | All tools, Iceberg metadata and time travel |
 | Base 7.1.9, Kerberos, own keytab | All tools. Iceberg on Impala only; snapshots through `DESCRIBE HISTORY` |
-| Base 7.1.9, service keytab + `IMPERSONATE` | Hive. Impala after the [proxy user setting](docs/kerberos-on-workbench.md#cluster-settings) |
+| Base 7.1.9, Kerberos, service keytab over HTTP | Hive, Impala |
 | Base 7.1.9, Knox gateway | Hive, Impala |
 
 ## Development
@@ -331,7 +333,6 @@ src/cloudera_query_engines_mcp/
   config.py      settings
   connection.py  run a statement (impyla for Hive and Impala, trino client for Trino)
   dialect.py     per-engine SQL
-  identity.py    Knox JWT verification
   sql.py         read-only check, identifier quoting
   server.py      tools, CLI, HTTP server
 app/server.py    Workbench Application entry point
