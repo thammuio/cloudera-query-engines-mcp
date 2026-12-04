@@ -1,7 +1,26 @@
-# Cloudera Query Engines MCP
+<h1 align="center">Cloudera Query Engines MCP</h1>
+
+<p align="center">
+  Query Hive, Impala and Trino, including Iceberg tables, on Cloudera from your coding agent.
+</p>
+
+<p align="center">
+  <img alt="Cloudera" src="https://img.shields.io/badge/Cloudera-F96702?style=flat-square&logo=cloudera&logoColor=white">
+  <img alt="Apache Hive" src="https://img.shields.io/badge/Apache%20Hive-FDEE21?style=flat-square&logo=apachehive&logoColor=black">
+  <img alt="Apache Impala" src="https://img.shields.io/badge/Apache%20Impala-0E76BD?style=flat-square&logo=apache&logoColor=white">
+  <img alt="Trino" src="https://img.shields.io/badge/Trino-DD00A1?style=flat-square&logo=trino&logoColor=white">
+  <img alt="Apache Iceberg" src="https://img.shields.io/badge/Apache%20Iceberg-3C8DBC?style=flat-square&logo=apache&logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="Model Context Protocol" src="https://img.shields.io/badge/MCP-server-000000?style=flat-square&logo=modelcontextprotocol&logoColor=white">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
+  <img alt="Auth: Knox JWT or Kerberos" src="https://img.shields.io/badge/Auth-Knox%20JWT%20%7C%20Kerberos-4B5563?style=flat-square">
+  <img alt="Read-only by default" src="https://img.shields.io/badge/Read--only-by%20default-2E7D32?style=flat-square">
+</p>
 
 MCP server for querying Hive, Impala and Trino, including Iceberg tables, on Cloudera from
-coding agents such as Claude Code, Claude Desktop and Cursor.
+coding agents such as Claude Code, GitHub Copilot, Claude Desktop and Cursor.
 
 - Clusters with Knox: each caller sends their own Knox JWT and queries run as that user.
 - Clusters without Knox: Kerberos, with the user's own keytab (local) or one service keytab (shared).
