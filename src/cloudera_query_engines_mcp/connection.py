@@ -304,8 +304,76 @@ def _run_trino(settings: Settings, engine: EngineConfig, sql: str, max_rows: int
             connection.close()
 
 
+def _execute(settings: Settings, engine: EngineConfig, sql: str, max_rows: int) -> dict:
+    if engine.name == "trino":
+        return _run_trino(settings, engine, sql, max_rows)
+    # Sessions are reused only by the same caller: same token, or same impersonated user.
+    key = (engine.name, engine.host, engine.port, engine.token, engine.do_as)
+    connection, cursor = _start(engine, key, sql)
+    try:
+        _wait(cursor, settings.query_timeout)
+        result = _result(settings, engine, cursor, max_rows)
+        cursor.close_operation()  # the statement is done; the session stays usable
+    except Exception:
+        _close(connection, cursor)  # ends the statement and the session on the engine
+        raise
+    if settings.allow_writes:
+        _close(connection, cursor)  # a statement may have changed the session (USE, SET): do not reuse it
+    else:
+        _sessions.give(key, connection, cursor)
+    return result
+
+
+class Starting(RuntimeError):
+    """The engine is not answering yet, most likely because it is starting up."""
+
+
+AWAKE_FOR_SECONDS = 300  # after an answer, take the engine to be up for this long
+
+_last_answer: dict[tuple, float] = {}  # (engine, host) -> when it last answered
+_waking: dict[tuple, tuple[threading.Thread, float]] = {}  # (engine, host) -> wake-up call, start time
+_wake_lock = threading.Lock()
+
+
+def _make_sure_awake(settings: Settings, engine: EngineConfig) -> None:
+    """Tell the caller quickly when an engine is asleep, instead of hanging for minutes.
+
+    A CDW Virtual Warehouse that stopped itself after being idle starts again on the next
+    request, and that request waits until it is up. So when an engine has not answered
+    lately, send it a trivial query in the background: that is the wake-up call, and it
+    keeps running. Callers wait for it only briefly, then get a clear "starting" message.
+    """
+    place = (engine.name, engine.host)
+
+    def wake() -> None:
+        with contextlib.suppress(Exception):  # a real problem will show on the caller's own statement
+            _execute(settings, engine, "SELECT 1", 1)
+            _last_answer[place] = time.monotonic()
+
+    with _wake_lock:
+        if (
+            not settings.startup_wait
+            or time.monotonic() - _last_answer.get(place, -AWAKE_FOR_SECONDS) < AWAKE_FOR_SECONDS
+        ):
+            return
+        call = _waking.get(place)
+        if call is None or not call[0].is_alive():
+            call = (threading.Thread(target=wake, daemon=True), time.monotonic())
+            call[0].start()
+            _waking[place] = call
+    thread, started = call
+    thread.join(max(0.0, settings.startup_wait - (time.monotonic() - started)))
+    if thread.is_alive():
+        raise Starting(
+            f"The {engine.name} warehouse is not answering yet. It is probably starting after being "
+            f"idle, which usually takes a few minutes ({int(time.monotonic() - started)} seconds so far). "
+            "The wake-up is under way; try again shortly."
+        )
+
+
 def run(settings: Settings, engine: EngineConfig, sql: str, max_rows: int) -> dict:
     """Run one statement and return its columns and up to `max_rows` rows."""
+    _make_sure_awake(settings, engine)
     slots = _slots(settings, engine.name)
     if not slots.acquire(timeout=30):
         raise Busy(
@@ -313,22 +381,8 @@ def run(settings: Settings, engine: EngineConfig, sql: str, max_rows: int) -> di
             "Try again in a moment."
         )
     try:
-        if engine.name == "trino":
-            return _run_trino(settings, engine, sql, max_rows)
-        # Sessions are reused only by the same caller: same token, or same impersonated user.
-        key = (engine.name, engine.host, engine.port, engine.token, engine.do_as)
-        connection, cursor = _start(engine, key, sql)
-        try:
-            _wait(cursor, settings.query_timeout)
-            result = _result(settings, engine, cursor, max_rows)
-            cursor.close_operation()  # the statement is done; the session stays usable
-        except Exception:
-            _close(connection, cursor)  # ends the statement and the session on the engine
-            raise
-        if settings.allow_writes:
-            _close(connection, cursor)  # a statement may have changed the session (USE, SET): do not reuse it
-        else:
-            _sessions.give(key, connection, cursor)
+        result = _execute(settings, engine, sql, max_rows)
+        _last_answer[(engine.name, engine.host)] = time.monotonic()
         return result
     finally:
         slots.release()

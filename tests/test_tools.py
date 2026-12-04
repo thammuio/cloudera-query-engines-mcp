@@ -69,6 +69,7 @@ def engine(monkeypatch):
     monkeypatch.setattr(connection, "connect", fake.connect)
     monkeypatch.setattr(connection, "_sessions", connection._Sessions())  # no leftovers between tests
     monkeypatch.setattr(connection, "_running", None)
+    monkeypatch.setattr(connection, "_make_sure_awake", lambda settings, engine: None)
     config = EngineConfig(name="impala", auth="kerberos", host="impala.example.com", port=21050)
     monkeypatch.setattr(server, "settings", Settings(engines={"impala": config}, max_rows=5), raising=False)
     return fake
@@ -281,6 +282,7 @@ def test_warehouse_not_ready_gets_a_wait_and_retry_message(monkeypatch):
     monkeypatch.setattr(connection, "connect", unavailable)
     monkeypatch.setattr(connection, "_sessions", connection._Sessions())
     monkeypatch.setattr(connection, "_running", None)
+    monkeypatch.setattr(connection, "_make_sure_awake", lambda settings, engine: None)
     config = EngineConfig(name="hive", auth="knox", host="hs2.example.com", port=443, token="t")
     with pytest.raises(ConnectionError, match="not ready.*try again"):
         connection.run(Settings(engines={"hive": config}), config, "select 1", 5)

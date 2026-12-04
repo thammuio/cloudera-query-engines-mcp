@@ -70,6 +70,7 @@ def trino(monkeypatch):
     fake = FakeTrino(answers)
     monkeypatch.setattr(connection.trino.dbapi, "connect", fake.connect)
     monkeypatch.setattr(connection, "_running", None)
+    monkeypatch.setattr(connection, "_make_sure_awake", lambda settings, engine: None)
     config = EngineConfig(name="trino", auth="knox", host="trino.example.com", port=443)
     monkeypatch.setattr(server, "settings", Settings(engines={"trino": config}), raising=False)
     return fake

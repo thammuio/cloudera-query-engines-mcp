@@ -83,6 +83,7 @@ class Settings:
     max_result_chars: int = 200_000  # total size of one result; rows beyond it are left out
     query_timeout: int = 300  # seconds; a statement still running after this is cancelled
     max_concurrent_queries: int = 30  # statements running at once on each engine, across all callers
+    startup_wait: int = 20  # seconds a caller waits for an engine that is not answering (0 = no check)
     # Impersonation: where Knox publishes the keys that prove a caller's token is genuine.
     knox_jwks_url: str = ""
     knox_issuer: str = "KNOXSSO"
@@ -235,6 +236,7 @@ def load_settings(auth_overrides: dict[str, str] | None = None, default_auth: st
         max_result_chars=_int("MAX_RESULT_CHARS", 200000),
         query_timeout=_int("QUERY_TIMEOUT_SECONDS", 300),
         max_concurrent_queries=_int("MAX_CONCURRENT_QUERIES", 30),
+        startup_wait=_int("STARTUP_WAIT_SECONDS", 20),
         knox_jwks_url=jwks_url,
         knox_issuer=_env("KNOX_ISSUER", "KNOXSSO"),
         ca_cert=common["ca_cert"],
